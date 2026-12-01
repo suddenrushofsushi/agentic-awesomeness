@@ -14,7 +14,8 @@ Complex diffs (`COMPLEX_LOC`+ lines changed or `COMPLEX_FILES`+ files, naive cou
 - Code written by Claude: the Codex reviewer, through this skill.
 - Code written only by Codex or pi: Claude reviews it (delegate skill), then `agent stamp --by claude`.
 - Mixed branch: this skill.
-- Fix commits after the first push (the cpw loop): the PR reviewer (CodeRabbit) already re-reviews every push. A targeted fix for a failing check or a verified finding gets `agent stamp --by claude --note "cpw fix: <finding>"`. Use a delta review (`agent review --base origin/<branch>`) only when the fix adds logic beyond the finding or changes a test's assertions.
+- Fix commits after the first push (the cpw loop): Claude never stamps its own code, fixes included (Craig, 2026-11-30). Run a delta review: `agent review --base origin/<branch>`.
+- Claude may ask for a Sol review (`agent codex`, read-only) at any time before the gate.
 
 ## Steps
 1. **Commit first.** All work is committed locally and the working tree is clean. Review against the branch the PR will target: `--base origin/<pr-base>` (cpw's base map, if you use cpw). Without `--base`, the base is `origin/<default branch>`.

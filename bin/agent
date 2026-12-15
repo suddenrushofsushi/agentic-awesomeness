@@ -23,9 +23,9 @@ CODEX = os.environ.get("CODEX_BIN") or next((p for p in CODEX_PATHS if os.path.e
 RUNS = Path(os.environ.get("AGENT_RUNS", "~/.agent-runs")).expanduser()
 PI = os.environ.get("PI_BIN", "pi")
 CODEX_MODEL, REVIEW_MODEL, REVIEW_EFFORT = "gpt-6.1-sol", "gpt-6.1-sol", "high"
-# Large diffs also get DeepSeek V4.1 Flash 1017: Kimi K3's recall at ~1/14 the cost (2026-11-11 bakeoff, unpinned;
-# a Morph fp8 pin was slower and flakier for ~1.5 cents less). Fails open: Sol alone still stamps.
-COMPLEX_REVIEW_MODEL = "openrouter/deepseek/deepseek-v4.1-flash-1017"
+# Large diffs also get DeepSeek V4.1 Flash 1214 (2026-12-14 bakeoff, unpinned): 4/5 escaped bugs, 6/9 on #886,
+# 1 invalid finding, $0.19 for the suite. Replaced 1017 (5/9, 4 invalid). Fails open: Sol alone still stamps.
+COMPLEX_REVIEW_MODEL = "openrouter/deepseek/deepseek-v4.1-flash-1214"
 COMPLEX_LOC, COMPLEX_FILES, COMPLEX_TIMEOUT, COMPLEX_RETRY_MIN = 800, 15, 900, 120
 DIFF_ARG_BYTES = 600_000  # second reviewer's diff, inlined in pi's argv
 PI_READ_TOOLS = "read,grep,find,ls,evaluate"  # no mcp/mcpScript: they reach MCP tools that write

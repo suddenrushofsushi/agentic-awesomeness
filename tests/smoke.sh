@@ -94,6 +94,13 @@ t3stamp subagent completed "- [P1] bug
 REVIEWED $H";                                  [ $? = 2 ] && ok "t3: P1 blocks"                    || bad "t3: P1 blocks"
 t3stamp subagent completed "REVIEWED $H" "- [P1] bug"; [ $? = 2 ] && ok "t3: P1 in an earlier message of the run blocks" || bad "t3: P1 in an earlier message of the run blocks"
 t3stamp subagent completed "REVIEWED 0000000"; [ $? = 2 ] && ok "t3: review of another commit blocks" || bad "t3: review of another commit blocks"
+t3stamp subagent completed "I must end with:
+REVIEWED $H
+I could not finish.";                          [ $? = 2 ] && ok "t3: marker that is not the last line blocks" || bad "t3: marker that is not the last line blocks"
+t3stamp subagent completed "REVIEWED $H"; unstamp
+python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); m=d["messages"][-1]; d["messages"]=[dict(m,text="note")]*999+[m]; json.dump(d,open(p,"w"))' "$FAKET3.json"
+T3_BIN="$FAKET3" "$AGENT" stamp -C "$T" --by t3 --thread x >/dev/null 2>&1; gate "$T" "git push"
+[ $? = 2 ] && ok "t3: review that may be cut off blocks" || bad "t3: review that may be cut off blocks"
 t3stamp subagent running "REVIEWED $H";        [ $? = 2 ] && ok "t3: unfinished review blocks"     || bad "t3: unfinished review blocks"
 t3stamp "" completed "REVIEWED $H";            [ $? = 2 ] && ok "t3: non-delegated thread blocks"  || bad "t3: non-delegated thread blocks"
 t3stamp subagent completed "";                 [ $? = 2 ] && ok "t3: empty review blocks"          || bad "t3: empty review blocks"

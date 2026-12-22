@@ -33,6 +33,7 @@ COMPLEX_LOC, COMPLEX_FILES, COMPLEX_TIMEOUT, COMPLEX_RETRY_MIN = 800, 15, 900, 1
 DIFF_ARG_BYTES = 600_000  # second reviewer's diff, inlined in pi's argv
 PI_READ_TOOLS = "read,grep,find,ls,evaluate"  # no mcp/mcpScript: they reach MCP tools that write
 BILL_DEADLINE = 30  # seconds for OpenRouter cost lookups after a pi run; past it, pi's cost stands (labelled)
+T3_MESSAGES = 1000  # a review run that fills this window may be cut off, so it is refused
 T3 = os.environ.get("T3_BIN") or os.path.expanduser("~/.t3/bin/t3")
 RULES = """You are a delegated worker. Claude Code owns this task and reviews your work.
 - Work only inside {cwd}.
@@ -272,7 +273,7 @@ def t3_review(thread_id, head):
     refuse = lambda why: sys.exit(f"[agent] not stamped: T3 thread {thread_id}: {why}")
     out = None
     try:
-        out = subprocess.run([T3, "thread", "show", thread_id, "--messages", "50", "--json"],
+        out = subprocess.run([T3, "thread", "show", thread_id, "--messages", str(T3_MESSAGES), "--json"],
                              capture_output=True, text=True, timeout=60)
         data = json.loads(out.stdout)
         thread, messages = data["thread"], data["messages"]
@@ -288,7 +289,9 @@ def t3_review(thread_id, head):
     text = "\n".join(m["text"] for m in messages if m["role"] == "assistant" and m["runId"] == messages[-1]["runId"])
     if not text.strip():
         refuse("no review text")
-    if not re.search(rf"^\W*REVIEWED {head}\W*$", text, re.M):
+    if len(messages) >= T3_MESSAGES and messages[0]["runId"] == messages[-1]["runId"]:
+        refuse(f"the review has {T3_MESSAGES}+ messages, so it may be cut off")
+    if text.strip().splitlines()[-1].strip(" *_`.") != f"REVIEWED {head}":
         refuse(f"the review does not end with REVIEWED {head}")
     if n := len(blocking_findings(text)):
         refuse(f"{n} open P0/P1 finding(s)")

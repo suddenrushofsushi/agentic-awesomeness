@@ -78,6 +78,28 @@ CODEX_BIN="$FAKE" "$AGENT" review -C "$T" --base main "extra check" >/dev/null 2
 ! grep -qx -- '--base' "$FAKE.args" && grep -q 'main...HEAD' "$FAKE.args" && grep -q 'ponytail-review' "$FAKE.args" && grep -q 'extra check' "$FAKE.args" \
   && ok "review puts base, lens, and extra prompt in one prompt (no --base flag)" || bad "review prompt form: $(tr '\n' ' ' < "$FAKE.args" | cut -c1-200)"
 
+# T3 stamp rule, with a fake t3 that prints a canned `thread show --json`
+H=$(git -C "$T" rev-parse HEAD); FAKET3="$T/fake-t3"; printf '#!/bin/sh\ncat "$0.json"\n' > "$FAKET3"; chmod +x "$FAKET3"
+t3stamp() {  # relation status answer [earlier message in the same run]
+  unstamp
+  python3 -c 'import json,sys; r,s,a,e=sys.argv[1:]
+print(json.dumps({"thread":{"status":s,"relationshipToParent":r or None,"model":"m","providerInstanceId":"p"},
+ "messages":[{"role":"user","runId":"1","text":"brief [P1]"}]+[{"role":"assistant","runId":"1","text":x} for x in (e,a) if x]}))' \
+    "$1" "$2" "$3" "${4:-}" > "$FAKET3.json"
+  T3_BIN="$FAKET3" "$AGENT" stamp -C "$T" --by t3 --thread x >/dev/null 2>&1; gate "$T" "git push"
+}
+t3stamp subagent completed "- [P2] minor
+REVIEWED $H";                                  [ $? = 0 ] && ok "t3: clean review stamps"          || bad "t3: clean review stamps"
+t3stamp subagent completed "- [P1] bug
+REVIEWED $H";                                  [ $? = 2 ] && ok "t3: P1 blocks"                    || bad "t3: P1 blocks"
+t3stamp subagent completed "REVIEWED $H" "- [P1] bug"; [ $? = 2 ] && ok "t3: P1 in an earlier message of the run blocks" || bad "t3: P1 in an earlier message of the run blocks"
+t3stamp subagent completed "REVIEWED 0000000"; [ $? = 2 ] && ok "t3: review of another commit blocks" || bad "t3: review of another commit blocks"
+t3stamp subagent running "REVIEWED $H";        [ $? = 2 ] && ok "t3: unfinished review blocks"     || bad "t3: unfinished review blocks"
+t3stamp "" completed "REVIEWED $H";            [ $? = 2 ] && ok "t3: non-delegated thread blocks"  || bad "t3: non-delegated thread blocks"
+t3stamp subagent completed "";                 [ $? = 2 ] && ok "t3: empty review blocks"          || bad "t3: empty review blocks"
+unstamp; T3_BIN=/nonexistent "$AGENT" stamp -C "$T" --by t3 --thread x >/dev/null 2>&1; gate "$T" "git push"
+[ $? = 2 ] && ok "t3: unreachable T3 blocks" || bad "t3: unreachable T3 blocks"
+
 # complex diff (15 files) adds the second reviewer: its P1 blocks, its failure does not
 git -C "$T" checkout -q -b feat-big main
 for i in $(seq 15); do echo "x = $i" > "$T/f$i.py"; done

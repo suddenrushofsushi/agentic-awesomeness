@@ -8,7 +8,7 @@ You are the lead: the agent Craig is talking to. The drafters are the other mode
 
 ## 1. Models
 - Craig names them: use exactly that list ("blind draft with sol, gemini, deepseek"). One is fine. Max 5.
-- No list: use the "multi-model panel" row in the pstack-harness skill's `models.md`, minus your own model. Say which models you picked.
+- No list: use this panel, minus your own model: the current Claude Opus, Codex `gpt-6.2-sol`, Pi `openrouter/deepseek/deepseek-v4.1-flash-1017`. Say which models you picked.
 - Match short names to real ids with the harness: `orchestrator_capabilities` in T3 (use its `search` for a model it does not list), `pi --list-models` outside. Two or more matches, or none: ask. Never swap in another model without saying so.
 - GPT models go through Codex and Claude models through Claude, not OpenRouter.
 

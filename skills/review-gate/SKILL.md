@@ -1,6 +1,6 @@
 ---
 name: review-gate
-description: Use before any git push of code that an agent wrote, and whenever the push gate blocks a push. Another vendor's model reviews the branch (T3 Code delegate_task inside T3, `agent review` outside), the lead agent fixes every valid finding including P0 and P1, loops up to 3 rounds, then waits for Craig's go. Triggers - "review gate", "review before push", "luna review" (old name), "Push blocked" from the gate.
+description: Use before any git push of code that an agent wrote, and whenever the push gate blocks a push. Another vendor's model reviews the branch (T3 Code delegate_task inside T3, `agent review` outside), the lead agent fixes every valid finding including P0 and P1, loops up to 5 rounds, then waits for Craig's go. Triggers - "review gate", "review before push", "luna review" (old name), "Push blocked" from the gate.
 ---
 # review-gate
 
@@ -8,7 +8,7 @@ The push gate (`hooks/push-gate.py` and `hooks/pre-push` in agentic-awesomeness)
 
 ## Who reviews
 - The reviewer comes from a vendor that did not write the code. You never review or stamp your own code, fixes included (Craig, 2026-11-30).
-- Claude wrote it, or the branch is mixed: Codex `gpt-6.1-sol`, high effort. Codex or pi wrote it: the current Claude Opus, high effort.
+- Claude wrote it, or the branch is mixed: Codex `gpt-6.2-sol`, high effort. Codex or pi wrote it: the current Claude Opus, high effort.
 - Complex diff (800+ changed lines or 15+ files): also Pi `openrouter/deepseek/deepseek-v4.1-flash-1017`, high effort, in parallel. Same defect from both: handle it once. If this second reviewer fails twice, go on with the first and say so.
 - Craig named models: use those.
 
@@ -19,14 +19,14 @@ The push gate (`hooks/push-gate.py` and `hooks/pre-push` in agentic-awesomeness)
    - Valid P0 or P1: fix it now, in a new commit. Prove the fix (a failing test or repro that now passes). Do not ask Craig first.
    - Valid P2 or P3: fix it when the fix is small, else list it as open.
    - Invalid, any level: write the evidence (`file:line`, test, or output). For a P0 or P1, the next round's reviewer must accept that evidence. You cannot dismiss it alone.
-4. **Loop** while a P0 or P1 is open or HEAD has no stamp. Max 3 rounds. Each round is a fresh review.
+4. **Loop** while a P0 or P1 is open or HEAD has no stamp. Max 5 rounds. Each round is a fresh review.
 5. **Stop and ask Craig about a P0 or P1 only when** one of these is true:
-   - the reviewer still holds it after round 3
+   - the reviewer still holds it after round 5
    - the fix changes the agreed behavior or scope, or grows the PR a lot
    - the fix touches a migration, infra, shared state, or production
    Give him the finding, both positions, and your pick. If he overrules it: `agent stamp -C <repo> --by craig --note "Craig overruled [P1] <finding>: <his reason>"`, only after he says so in chat.
 6. **Report.** Fixed (one line each, P0/P1 first), disputed and withdrawn, held for Craig, still open. Then wait.
-7. **Push on Craig's go only.** If he asked up front to push, open the PR, or "full stop", that was the go: push as soon as HEAD is stamped. Read the pr-notes skill if it exists, open the PR, then watch it with babysit-pr. Never merge.
+7. **Push on Craig's go only.** If he asked up front to push, open the PR, "full stop", or "full send", that was the go: push as soon as HEAD is stamped. Read the pr-notes skill if it exists, open the PR, then watch it with babysit-pr. Never merge, unless Craig said "full send": then the full-send skill's merge gate decides.
 
 ## Review in T3 Code
 You are in T3 when you have `delegate_task`. It can be deferred, so search for it. Call `orchestrator_capabilities` once first.

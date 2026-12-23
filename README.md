@@ -11,7 +11,7 @@ Claude Code (in the Claude Desktop Code tab) is the one place you work. From the
 | `skills/delegate` | Hand a task to Codex or pi in a folder Claude controls, review the result, land it. |
 | `skills/bakeoff` | Same prompt to many models, results side by side. |
 | `skills/blind-draft` | A list of models each drafts a design from the same brief without seeing the others; the lead agent compares them. |
-| `skills/review-gate` | Another vendor's model reviews the branch before it ships (T3 Code `delegate_task`, or `agent review`); P0/P1 get fixed without asking; max 3 rounds. |
+| `skills/review-gate` | Another vendor's model reviews the branch before it ships (T3 Code `delegate_task`, or `agent review`); P0/P1 get fixed without asking; max 5 rounds. |
 | `tests/smoke.sh` | Offline checks for the gate and stamps, one live prompt per agent, `--review` for one real review. |
 
 ```
@@ -31,7 +31,7 @@ Codex CLI 0.155 no longer ships `codex mcp-server`. Hermes Agent's MCP mode expo
 |---|---|---|
 | delegated code work | `agent codex` | `gpt-6.1-sol` |
 | design back-and-forth, blind drafts | `agent codex` | `gpt-6.1-sol` high |
-| pre-push review | `agent review` (`codex review`) | `gpt-6.1-sol` high. Set by `REVIEW_MODEL` in `bin/agent`. |
+| pre-push review | `agent review` (`codex review`) | `gpt-6.2-sol` high. Set by `REVIEW_MODEL` in `bin/agent`. |
 | second reviewer, complex diffs (800+ lines or 15+ files) | `agent review` (pi, in parallel) | `openrouter/deepseek/deepseek-v4.1-flash-1017` high. Set by `COMPLEX_*` in `bin/agent`. Retries an empty answer once. Fails open. |
 | local models | `agent pi` | oMLX `Qwen3.8-27B-oQ8e-mtp` |
 | open-weight models | `agent pi -m openrouter/<id>` | any OpenRouter model |

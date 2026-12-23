@@ -25,7 +25,7 @@ CODEX_PATHS = ("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex
 CODEX = os.environ.get("CODEX_BIN") or next((p for p in CODEX_PATHS if os.path.exists(p)), "codex")
 RUNS = Path(os.environ.get("AGENT_RUNS", "~/.agent-runs")).expanduser()
 PI = os.environ.get("PI_BIN", "pi")
-CODEX_MODEL, REVIEW_MODEL, REVIEW_EFFORT = "gpt-6.1-sol", "gpt-6.1-sol", "high"
+CODEX_MODEL, REVIEW_MODEL, REVIEW_EFFORT = "gpt-6.1-sol", "gpt-6.2-sol", "high"
 # Large diffs also get DeepSeek V4.1 Flash 1017: Kimi K3's recall at ~1/14 the cost (2026-11-11 bakeoff, unpinned;
 # a Morph fp8 pin was slower and flakier for ~1.5 cents less). Fails open: Sol alone still stamps.
 COMPLEX_REVIEW_MODEL = "openrouter/deepseek/deepseek-v4.1-flash-1017"

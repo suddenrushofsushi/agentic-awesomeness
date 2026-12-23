@@ -26,7 +26,7 @@ The push gate (`hooks/push-gate.py` and `hooks/pre-push` in agentic-awesomeness)
    - the fix touches a migration, infra, shared state, or production
    Give him the finding, both positions, and your pick. If he overrules it: `agent stamp -C <repo> --by craig --note "Craig overruled [P1] <finding>: <his reason>"`, only after he says so in chat.
 6. **Report.** Fixed (one line each, P0/P1 first), disputed and withdrawn, held for Craig, still open. Then wait.
-7. **Push on Craig's go only.** If he asked up front to push, open the PR, "full stop", or "full send", that was the go: push as soon as HEAD is stamped. Read the pr-notes skill if it exists, open the PR, then watch it with babysit-pr. Never merge, unless Craig said "full send": then the full-send skill's merge gate decides.
+7. **Push on Craig's go only.** If he asked up front to push, open the PR, "full stop", or "full send", that was the go: push as soon as HEAD is stamped. Read the pr-notes skill if it exists, open the PR, then watch it with babysit-pr. Never merge, unless Craig said "full send": then follow the full-send skill's merge gate and merge step exactly, including its check of the reviewed SHA.
 
 ## Review in T3 Code
 You are in T3 when you have `delegate_task`. It can be deferred, so search for it. Call `orchestrator_capabilities` once first.

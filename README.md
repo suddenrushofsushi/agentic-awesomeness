@@ -30,7 +30,8 @@ Codex CLI 0.155 no longer ships `codex mcp-server`. Hermes Agent's MCP mode expo
 | job | harness | default model |
 |---|---|---|
 | delegated code work | `agent codex` | `gpt-6.1-sol` |
-| design back-and-forth, blind drafts | `agent codex` | `gpt-6.1-sol` high |
+| design back-and-forth | `agent codex` | `gpt-6.1-sol` high |
+| blind drafts | T3 Code `delegate_task`, or `agent codex` and `agent pi` | the panel in `skills/blind-draft`, or the models Craig names |
 | pre-push review | `agent review` (`codex review`) | `gpt-6.2-sol` high. Set by `REVIEW_MODEL` in `bin/agent`. |
 | second reviewer, complex diffs (800+ lines or 15+ files) | `agent review` (pi, in parallel) | `openrouter/deepseek/deepseek-v4.1-flash-1017` high. Set by `COMPLEX_*` in `bin/agent`. Retries an empty answer once. Fails open. |
 | local models | `agent pi` | oMLX `Qwen3.8-27B-oQ8e-mtp` |

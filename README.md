@@ -7,6 +7,7 @@ Claude Code (in the Claude Desktop Code tab) is the one place you work. From the
 | path | what it does |
 |---|---|
 | `bin/agent` | One wrapper: `agent codex`, `agent pi`, `agent review`, `agent stamp`. Read-only unless `--write`. Prints only the final answer; saves prompt, raw events, answer, and metadata in a unique folder under `~/.agent-runs/`. |
+| `hooks/aws-profile-gate.py` | Claude Code `PreToolUse` and `UserPromptSubmit` hook. Asks before a Bash command that names an AWS profile or credentials, until you type `aws-write on` for that session (12 h). |
 | `hooks/push-gate.py` | Claude Code `PreToolUse` hook. Blocks Claude's `git push` unless the tip of each pushed ref has a review stamp. |
 | `skills/delegate` | Hand a task to Codex or pi in a folder Claude controls, review the result, land it. |
 | `skills/bakeoff` | Same prompt to many models, results side by side. |
@@ -34,7 +35,7 @@ Codex CLI 0.155 no longer ships `codex mcp-server`. Hermes Agent's MCP mode expo
 | blind drafts | T3 Code `delegate_task`, or `agent codex` and `agent pi` | the panel in `skills/blind-draft`, or the models Craig names |
 | pre-push review | `agent review` (`codex review`) | `gpt-6.2-sol` high. Set by `REVIEW_MODEL` in `bin/agent`. |
 | second reviewer, complex diffs (800+ lines or 15+ files) | `agent review` (pi, in parallel) | `openrouter/deepseek/deepseek-v4.1-flash-1017` high. Set by `COMPLEX_*` in `bin/agent`. Retries an empty answer once. Fails open. |
-| local models | `agent pi` | oMLX `Qwen3.8-27B-oQ8e-mtp` |
+| local models | `agent pi` | oMLX `Qwen4-35B-A3B-oQ8e-mtp` |
 | open-weight models | `agent pi -m openrouter/<id>` | any OpenRouter model |
 | Claude models | Claude Code subagents | per call |
 
@@ -75,7 +76,7 @@ pi on oMLX, in `~/.pi/agent/models.json`:
   "baseUrl": "http://localhost:11800/v1",
   "api": "openai-completions",
   "apiKey": "!python3 -c 'import json;print(json.load(open(\"<home>/.omlx/settings.json\"))[\"auth\"][\"api_key\"])'",
-  "models": [ { "id": "Qwen3.8-27B-oQ8e-mtp", "reasoning": true } ] } } }
+  "models": [ { "id": "Qwen4-35B-A3B-oQ8e-mtp", "reasoning": true } ] } } }
 ```
 
 The OpenRouter key goes in `~/.pi/agent/auth.json`. The skills write run notes to an Obsidian vault through an Obsidian MCP server (`Agents/Runs/`). Without one, the reports stay in chat and `~/.agent-runs/`.

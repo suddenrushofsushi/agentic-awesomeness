@@ -18,22 +18,23 @@ TTL_SECONDS = 12 * 3600
 # Same substrings the old ask rules matched.
 PATTERNS = ("--profile", "AWS_PROFILE=", "AWS_DEFAULT_PROFILE", "AWS_ACCESS_KEY_ID",
             "AWS_SECRET_ACCESS_KEY", "profile_name")
-TOGGLE = re.compile(r"^\s*aws-write\s+(on|off)\s*$", re.IGNORECASE | re.MULTILINE)
+# Spaces and tabs only: \s also matches newlines, so "aws-write" and "on" on separate lines would count.
+TOGGLE = re.compile(r"^[ \t]*aws-write[ \t]+(on|off)[ \t]*\r?$", re.IGNORECASE | re.MULTILINE)
 SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 
 
 def flag_path(session_id):
-    return OPTIN_DIR / session_id if session_id and SAFE_ID.match(session_id) else None
+    return OPTIN_DIR / session_id if isinstance(session_id, str) and SAFE_ID.match(session_id) else None
 
 
 def opted_in(session_id):
     p = flag_path(session_id)
-    if not p or not p.is_file():
+    if not p:
         return False
-    if time.time() - p.stat().st_mtime > TTL_SECONDS:
-        p.unlink(missing_ok=True)
+    try:
+        return time.time() - p.stat().st_mtime <= TTL_SECONDS  # an expired flag stays until the next toggle
+    except OSError:
         return False
-    return True
 
 
 def emit(event, **fields):
@@ -41,8 +42,9 @@ def emit(event, **fields):
 
 
 def pre_tool_use(data):
-    command = (data.get("tool_input") or {}).get("command") or ""
-    hits = [p for p in PATTERNS if p in command]
+    tool_input = data.get("tool_input")
+    command = tool_input.get("command") if isinstance(tool_input, dict) else None
+    hits = [p for p in PATTERNS if p in command] if isinstance(command, str) else []
     if not hits:
         return
     if opted_in(data.get("session_id")):
@@ -55,7 +57,8 @@ def pre_tool_use(data):
 
 
 def user_prompt_submit(data):
-    matches = TOGGLE.findall(data.get("prompt") or "")
+    prompt = data.get("prompt")
+    matches = TOGGLE.findall(prompt) if isinstance(prompt, str) else []
     if not matches:
         return
     p = flag_path(data.get("session_id"))
@@ -77,6 +80,8 @@ def main():
         data = json.load(sys.stdin)
     except Exception:
         return  # never block on malformed input; normal permission flow applies
+    if not isinstance(data, dict):
+        return
     event = data.get("hook_event_name")
     if event == "PreToolUse" and data.get("tool_name") == "Bash":
         pre_tool_use(data)

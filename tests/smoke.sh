@@ -153,6 +153,32 @@ gate "$T" "git push";                          [ $? = 2 ] && ok "complex diff: e
 rm -f "$T/.pi-called"
 git -C "$T" checkout -q main
 
+# aws profile hook: hook <json> prints its decision; the opt-in flags live in a throwaway HOME
+AWS_HOOK="${AWS_HOOK:-$HERE/hooks/aws-profile-gate.py}"; FLAGS="$T/home/.claude/state/aws-write-optin"
+hook() { printf '%s' "$1" | HOME="$T/home" python3 "$AWS_HOOK" 2>&1; }
+bash_as() { hook "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"session_id\":\"$1\",\"tool_input\":{\"command\":\"$2\"}}"; }
+prompt_as() { hook "{\"hook_event_name\":\"UserPromptSubmit\",\"session_id\":\"$1\",\"prompt\":\"$2\"}"; }
+says() { case "$2" in *"\"$1\""*) ok "$3" ;; *) bad "$3" ;; esac; }
+silent() { [ -z "$1" ] && ok "$2" || bad "$2"; }
+says ask "$(bash_as s1 'aws s3 ls --profile x')"       "aws hook asks by default"
+silent "$(bash_as s1 'ls')"                            "aws hook ignores other commands"
+silent "$(prompt_as s1 'aws-write\non')"               "aws toggle needs one line"
+prompt_as s1 'please\n aws-write on \nthanks' >/dev/null
+says allow "$(bash_as s1 'aws s3 ls --profile x')"     "aws opt-in allows this session"
+says ask "$(bash_as s2 'aws s3 ls --profile x')"       "aws opt-in stays in its session"
+touch -t 202001010000 "$FLAGS/s1"
+says ask "$(bash_as s1 'aws s3 ls --profile x')"       "aws opt-in expires"
+[ -e "$FLAGS/s1" ] && ok "aws check leaves an expired flag in place" || bad "aws check leaves an expired flag in place"
+prompt_as s1 'aws-write on' >/dev/null
+says allow "$(bash_as s1 'aws s3 ls --profile x')"     "aws opt-in renews after expiry"
+prompt_as s1 'aws-write off' >/dev/null
+says ask "$(bash_as s1 'aws s3 ls --profile x')"       "aws-write off asks again"
+for odd in 'null' '[]' 'not json' '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":5}}' \
+           '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":"x"}' '{"hook_event_name":"UserPromptSubmit","prompt":5}'; do
+  silent "$(hook "$odd")" "aws hook ignores odd input: $odd"
+done
+says ask "$(hook '{"hook_event_name":"PreToolUse","tool_name":"Bash","session_id":5,"tool_input":{"command":"aws --profile x"}}')" "aws hook asks on an unusable session id"
+
 if [ "${1:-}" != "--offline" ]; then
   live() { out=$("$AGENT" "$@" 2>/dev/null); [[ "$out" == *"$want"* ]] && ok "live: $*" || bad "live: $* -> ${out:0:200}"; }
   want=ok-codex; live codex -C "$T" "Reply with exactly: ok-codex"

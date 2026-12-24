@@ -78,6 +78,35 @@ CODEX_BIN="$FAKE" "$AGENT" review -C "$T" --base main "extra check" >/dev/null 2
 ! grep -qx -- '--base' "$FAKE.args" && grep -q 'main...HEAD' "$FAKE.args" && grep -q 'ponytail-review' "$FAKE.args" && grep -q 'extra check' "$FAKE.args" \
   && ok "review puts base, lens, and extra prompt in one prompt (no --base flag)" || bad "review prompt form: $(tr '\n' ' ' < "$FAKE.args" | cut -c1-200)"
 
+# T3 stamp rule, with a fake t3 that prints a canned `thread show --json`
+H=$(git -C "$T" rev-parse HEAD); FAKET3="$T/fake-t3"; printf '#!/bin/sh\ncat "$0.json"\n' > "$FAKET3"; chmod +x "$FAKET3"
+t3stamp() {  # relation status answer [earlier message in the same run]
+  unstamp
+  python3 -c 'import json,sys; r,s,a,e=sys.argv[1:]
+print(json.dumps({"thread":{"status":s,"relationshipToParent":r or None,"model":"m","providerInstanceId":"p"},
+ "messages":[{"role":"user","runId":"1","text":"brief [P1]"}]+[{"role":"assistant","runId":"1","text":x} for x in (e,a) if x]}))' \
+    "$1" "$2" "$3" "${4:-}" > "$FAKET3.json"
+  T3_BIN="$FAKET3" "$AGENT" stamp -C "$T" --by t3 --thread x >/dev/null 2>&1; gate "$T" "git push"
+}
+t3stamp subagent completed "- [P2] minor
+REVIEWED $H";                                  [ $? = 0 ] && ok "t3: clean review stamps"          || bad "t3: clean review stamps"
+t3stamp subagent completed "- [P1] bug
+REVIEWED $H";                                  [ $? = 2 ] && ok "t3: P1 blocks"                    || bad "t3: P1 blocks"
+t3stamp subagent completed "REVIEWED $H" "- [P1] bug"; [ $? = 2 ] && ok "t3: P1 in an earlier message of the run blocks" || bad "t3: P1 in an earlier message of the run blocks"
+t3stamp subagent completed "REVIEWED 0000000"; [ $? = 2 ] && ok "t3: review of another commit blocks" || bad "t3: review of another commit blocks"
+t3stamp subagent completed "I must end with:
+REVIEWED $H
+I could not finish.";                          [ $? = 2 ] && ok "t3: marker that is not the last line blocks" || bad "t3: marker that is not the last line blocks"
+t3stamp subagent completed "REVIEWED $H"; unstamp
+python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); m=d["messages"][-1]; d["messages"]=[dict(m,text="note")]*999+[m]; json.dump(d,open(p,"w"))' "$FAKET3.json"
+T3_BIN="$FAKET3" "$AGENT" stamp -C "$T" --by t3 --thread x >/dev/null 2>&1; gate "$T" "git push"
+[ $? = 2 ] && ok "t3: review that may be cut off blocks" || bad "t3: review that may be cut off blocks"
+t3stamp subagent running "REVIEWED $H";        [ $? = 2 ] && ok "t3: unfinished review blocks"     || bad "t3: unfinished review blocks"
+t3stamp "" completed "REVIEWED $H";            [ $? = 2 ] && ok "t3: non-delegated thread blocks"  || bad "t3: non-delegated thread blocks"
+t3stamp subagent completed "";                 [ $? = 2 ] && ok "t3: empty review blocks"          || bad "t3: empty review blocks"
+unstamp; T3_BIN=/nonexistent "$AGENT" stamp -C "$T" --by t3 --thread x >/dev/null 2>&1; gate "$T" "git push"
+[ $? = 2 ] && ok "t3: unreachable T3 blocks" || bad "t3: unreachable T3 blocks"
+
 # complex diff (15 files) adds the second reviewer: its P1 blocks, its failure does not
 git -C "$T" checkout -q -b feat-big main
 for i in $(seq 15); do echo "x = $i" > "$T/f$i.py"; done
@@ -123,6 +152,32 @@ CODEX_BIN="$FAKE" PI_BIN="$FAKEPI" "$AGENT" review -C "$T" --base main >/dev/nul
 gate "$T" "git push";                          [ $? = 2 ] && ok "complex diff: empty second answer is retried once" || bad "complex diff: empty second answer is retried once"
 rm -f "$T/.pi-called"
 git -C "$T" checkout -q main
+
+# aws profile hook: hook <json> prints its decision; the opt-in flags live in a throwaway HOME
+AWS_HOOK="${AWS_HOOK:-$HERE/hooks/aws-profile-gate.py}"; FLAGS="$T/home/.claude/state/aws-write-optin"
+hook() { printf '%s' "$1" | HOME="$T/home" python3 "$AWS_HOOK" 2>&1; }
+bash_as() { hook "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"session_id\":\"$1\",\"tool_input\":{\"command\":\"$2\"}}"; }
+prompt_as() { hook "{\"hook_event_name\":\"UserPromptSubmit\",\"session_id\":\"$1\",\"prompt\":\"$2\"}"; }
+says() { case "$2" in *"\"$1\""*) ok "$3" ;; *) bad "$3" ;; esac; }
+silent() { [ -z "$1" ] && ok "$2" || bad "$2"; }
+says ask "$(bash_as s1 'aws s3 ls --profile x')"       "aws hook asks by default"
+silent "$(bash_as s1 'ls')"                            "aws hook ignores other commands"
+silent "$(prompt_as s1 'aws-write\non')"               "aws toggle needs one line"
+prompt_as s1 'please\n aws-write on \nthanks' >/dev/null
+says allow "$(bash_as s1 'aws s3 ls --profile x')"     "aws opt-in allows this session"
+says ask "$(bash_as s2 'aws s3 ls --profile x')"       "aws opt-in stays in its session"
+touch -t 202001010000 "$FLAGS/s1"
+says ask "$(bash_as s1 'aws s3 ls --profile x')"       "aws opt-in expires"
+[ -e "$FLAGS/s1" ] && ok "aws check leaves an expired flag in place" || bad "aws check leaves an expired flag in place"
+prompt_as s1 'aws-write on' >/dev/null
+says allow "$(bash_as s1 'aws s3 ls --profile x')"     "aws opt-in renews after expiry"
+prompt_as s1 'aws-write off' >/dev/null
+says ask "$(bash_as s1 'aws s3 ls --profile x')"       "aws-write off asks again"
+for odd in 'null' '[]' 'not json' '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":5}}' \
+           '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":"x"}' '{"hook_event_name":"UserPromptSubmit","prompt":5}'; do
+  silent "$(hook "$odd")" "aws hook ignores odd input: $odd"
+done
+says ask "$(hook '{"hook_event_name":"PreToolUse","tool_name":"Bash","session_id":5,"tool_input":{"command":"aws --profile x"}}')" "aws hook asks on an unusable session id"
 
 if [ "${1:-}" != "--offline" ]; then
   live() { out=$("$AGENT" "$@" 2>/dev/null); [[ "$out" == *"$want"* ]] && ok "live: $*" || bad "live: $* -> ${out:0:200}"; }

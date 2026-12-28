@@ -7,11 +7,12 @@ Claude Code (in the Claude Desktop Code tab) is the one place you work. From the
 | path | what it does |
 |---|---|
 | `bin/agent` | One wrapper: `agent codex`, `agent pi`, `agent review`, `agent stamp`. Read-only unless `--write`. Prints only the final answer; saves prompt, raw events, answer, and metadata in a unique folder under `~/.agent-runs/`. |
+| `hooks/aws-profile-gate.py` | Claude Code `PreToolUse` and `UserPromptSubmit` hook. Asks before a Bash command that names an AWS profile or credentials, until you type `aws-write on` for that session (12 h). |
 | `hooks/push-gate.py` | Claude Code `PreToolUse` hook. Blocks Claude's `git push` unless the tip of each pushed ref has a review stamp. |
 | `skills/delegate` | Hand a task to Codex or pi in a folder Claude controls, review the result, land it. |
 | `skills/bakeoff` | Same prompt to many models, results side by side. |
-| `skills/blind-draft` | Codex drafts a design from the same brief without seeing Claude's; Claude compares the two. |
-| `skills/review-gate` | Codex reviews Claude's branch before push; fix-or-dispute loop, max 3 rounds. |
+| `skills/blind-draft` | A list of models each drafts a design from the same brief without seeing the others; the lead agent compares them. |
+| `skills/review-gate` | Another vendor's model reviews the branch before it ships (T3 Code `delegate_task`, or `agent review`); P0/P1 get fixed without asking; max 5 rounds. |
 | `tests/smoke.sh` | Offline checks for the gate and stamps, one live prompt per agent, `--review` for one real review. |
 
 ```
@@ -30,10 +31,11 @@ Codex CLI 0.155 no longer ships `codex mcp-server`. Hermes Agent's MCP mode expo
 | job | harness | default model |
 |---|---|---|
 | delegated code work | `agent codex` | `gpt-6.1-sol` |
-| design back-and-forth, blind drafts | `agent codex` | `gpt-6.1-sol` high |
-| pre-push review | `agent review` (`codex review`) | `gpt-6.1-sol` high. Set by `REVIEW_MODEL` in `bin/agent`. |
+| design back-and-forth | `agent codex` | `gpt-6.1-sol` high |
+| blind drafts | T3 Code `delegate_task`, or `agent codex` and `agent pi` | the panel in `skills/blind-draft`, or the models Craig names |
+| pre-push review | `agent review` (`codex review`) | `gpt-6.2-sol` high. Set by `REVIEW_MODEL` in `bin/agent`. |
 | second reviewer, complex diffs (800+ lines or 15+ files) | `agent review` (pi, in parallel) | `openrouter/deepseek/deepseek-v4.1-flash-1017` high. Set by `COMPLEX_*` in `bin/agent`. Retries an empty answer once. Fails open. |
-| local models | `agent pi` | oMLX `Qwen3.8-27B-oQ8e-mtp` |
+| local models | `agent pi` | oMLX `Qwen4-35B-A3B-oQ8e-mtp` |
 | open-weight models | `agent pi -m openrouter/<id>` | any OpenRouter model |
 | Claude models | Claude Code subagents | per call |
 
@@ -43,9 +45,9 @@ Codex CLI 0.155 no longer ships `codex mcp-server`. Hermes Agent's MCP mode expo
 - **Codex** runs in its sandbox: `read-only`, or `workspace-write` with network on for `--write`.
 - **pi** read-only mode is a tool allowlist (`read,grep,find,ls,evaluate`, no MCP tools). With `--write` pi has no path sandbox, so Claude checks the main tree for stray edits after each pi job.
 - **Cross-family review.** Claude-written code goes to a Codex review before the first push (the review-gate skill). Code written only by Codex or pi goes to Claude, who then runs `agent stamp --by claude`.
-- **After the first push** the PR reviewer (CodeRabbit here) re-reviews every push. Targeted fixes for a failing check or a verified finding get `agent stamp --by claude --note "cpw fix: ..."`. A delta review (`agent review --base origin/<branch>`) runs only when a fix adds logic beyond the finding or changes a test's assertions.
+- **After the first push** the PR reviewer (CodeRabbit here) re-reviews every push. Claude never stamps its own code, fixes included. Each fix gets a delta review: `agent review --base origin/<branch>`.
 - **Every review** also applies the `ponytail-review` lens: over-engineering comes back as `[P3]`, which never blocks. The review prompt tells the reviewer to skip Bugbot. In Codex, Bugbot is only a same-model subagent, and `codex review` has no subagent tools.
-- **Review stamps** live in `<git-common-dir>/agent-review/<sha>`. `agent review` stamps HEAD only when the review has no `[P0]` or `[P1]` finding. An overruled P0/P1 is stamped with `agent stamp --by craig --note ...`. The gate checks the tip of each pushed ref (HEAD, or each refspec source). A stamp covers the whole reviewed diff from the base to that commit, so commits below it need no stamp of their own. The gate blocks `--all`, `--tags`, `--mirror`, and refs it cannot resolve. A new commit needs a new stamp. The gate only stops Claude Code; pushes from your own terminal are not touched. `AGENT_REVIEW_SKIP=1 git push` bypasses it; the prefix must sit on the push itself.
+- **Review stamps** live in `<git-common-dir>/agent-review/<sha>`. `agent review` stamps HEAD only when the review has no `[P0]` or `[P1]` finding. In a T3 Code thread, `agent stamp --by t3 --thread <childThreadId>` reads a `delegate_task` review from T3 and stamps HEAD by the same rule. An overruled P0/P1 is stamped with `agent stamp --by craig --note ...`. The gate checks the tip of each pushed ref (HEAD, or each refspec source). A stamp covers the whole reviewed diff from the base to that commit, so commits below it need no stamp of their own. The gate blocks `--all`, `--tags`, `--mirror`, and refs it cannot resolve. A new commit needs a new stamp. The gate only stops Claude Code; pushes from your own terminal are not touched. `AGENT_REVIEW_SKIP=1 git push` bypasses it; the prefix must sit on the push itself.
 
 ## Install
 
@@ -54,7 +56,7 @@ Needs: Claude Code, Codex CLI (logged in), pi 0.86+ with the `pi-mcp-adapter` ex
 ```bash
 git clone git@github.com:suddenrushofsushi/agentic-awesomeness.git ~/github/agentic-awesomeness
 ln -s ~/github/agentic-awesomeness/bin/agent ~/.local/bin/agent
-for s in delegate bakeoff blind-draft review-gate; do ln -s ~/github/agentic-awesomeness/skills/$s ~/.claude/skills/$s; done
+for d in ~/.claude/skills ~/.agents/skills; do for s in delegate bakeoff blind-draft review-gate; do ln -s ~/github/agentic-awesomeness/skills/$s $d/$s; done; done
 ```
 
 Add the gate to `hooks.PreToolUse` in `~/.claude/settings.json`:
@@ -74,7 +76,7 @@ pi on oMLX, in `~/.pi/agent/models.json`:
   "baseUrl": "http://localhost:11800/v1",
   "api": "openai-completions",
   "apiKey": "!python3 -c 'import json;print(json.load(open(\"<home>/.omlx/settings.json\"))[\"auth\"][\"api_key\"])'",
-  "models": [ { "id": "Qwen3.8-27B-oQ8e-mtp", "reasoning": true } ] } } }
+  "models": [ { "id": "Qwen4-35B-A3B-oQ8e-mtp", "reasoning": true } ] } } }
 ```
 
 The OpenRouter key goes in `~/.pi/agent/auth.json`. The skills write run notes to an Obsidian vault through an Obsidian MCP server (`Agents/Runs/`). Without one, the reports stay in chat and `~/.agent-runs/`.

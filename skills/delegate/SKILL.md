@@ -10,14 +10,14 @@ Claude orchestrates. Codex or pi works only inside the folder Claude gives it. T
 - Craig named one: use it.
 - Code change: `agent codex` (default `gpt-6.1-sol`). Hard or long task: add `-e high`.
 - Design or architecture opinion: `-m gpt-6.1-sol -e high`. For a full design, use the blind-draft skill.
-- Local, open-weight, or cheap: `agent pi` (default oMLX Qwen3.8-27B) or `agent pi -m openrouter/<model-id>`.
+- Local, open-weight, or cheap: `agent pi` (default oMLX `Qwen4-35B-A3B-oQ8e-mtp`) or `agent pi -m openrouter/<model-id>`.
 - GPT models go through codex. Every other non-Claude model goes through pi. Claude models: a Claude subagent (Agent tool with `model`), not `agent`.
 
 ## 2. Pick the folder
 - Read-only question: the repo itself, no `--write`.
 - Code change in a git repo: a new worktree that Claude creates.
   `git -C <repo> worktree add ~/github/.worktrees/<repo>/<slug> -b <branch> <base>`
-  Branch: work that will ship through cpw uses `feature/<TICKET>-<slug>` (for example `feature/TECH-1234-slug`). Throwaway or bakeoff work uses `agent/<slug>`.
+  Branch: work that will ship as a PR uses `feature/<TICKET>-<slug>` (for example `feature/TECH-1234-slug`). Throwaway or bakeoff work uses `agent/<slug>`.
   If the repo documents its own worktree setup (README, Makefile, scripts), use that instead.
 - monarch-api: `make up` in the worktree starts its own stack. Run `make wt-down` before `git worktree remove`.
 - The worker never creates, switches, or removes worktrees or branches.
@@ -41,7 +41,7 @@ Write it to a file and pass it with `-`. Include: goal, relevant files and conte
 - Accept: Claude commits on the worktree branch.
 - Code written only by Codex or pi, reviewed by Claude: `agent stamp -C <worktree> --by claude --note "<what you checked>"`.
 - Claude also wrote code on the branch: run the review-gate skill instead.
-- Push only on Craig's go. His go runs the cpw skill from its push step. After merge or drop: `git worktree remove <worktree>`.
+- Push only on Craig's go. After his go, follow the last step of the review-gate skill. After merge or drop: `git worktree remove <worktree>`.
 
 ## 7. Record
 Write one Obsidian note per `Agents/README.md` (kind: delegate). Report to Craig in 3 lines: what changed, did it pass, what needs his decision.

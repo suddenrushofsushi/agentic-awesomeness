@@ -5,8 +5,11 @@
   agent pi     [-m PROVIDER/ID] [-e THINKING] [-C DIR] [--write] [--resume ID] PROMPT|-
   agent review [-m MODEL] [-e EFFORT] [-C DIR] [--base REF | --uncommitted] [PROMPT]
   agent stamp  [-C DIR] --by claude|craig --note TEXT
+  agent stamp  [-C DIR] --by t3 --thread ID [--thread ID ...]
       claude: Claude reviewed HEAD (code written only by Codex/pi, or a targeted fix after the first push)
       craig:  Craig overruled open P0/P1 findings on HEAD (only after he says so in chat)
+      t3:     T3 Code delegate_task reviews of HEAD (childThreadId). Reads each review from T3 and refuses
+              unless it is a finished subagent thread that ends with `REVIEWED <HEAD sha>` and has no [P0]/[P1]
 
 Read-only unless --write. Prints only the final answer on stdout; one summary line
 on stderr. Every run is saved under ~/.agent-runs/<time>-<pid>-<agent>-<model>/.
@@ -22,7 +25,7 @@ CODEX_PATHS = ("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex
 CODEX = os.environ.get("CODEX_BIN") or next((p for p in CODEX_PATHS if os.path.exists(p)), "codex")
 RUNS = Path(os.environ.get("AGENT_RUNS", "~/.agent-runs")).expanduser()
 PI = os.environ.get("PI_BIN", "pi")
-CODEX_MODEL, REVIEW_MODEL, REVIEW_EFFORT = "gpt-6.1-sol", "gpt-6.1-sol", "high"
+CODEX_MODEL, REVIEW_MODEL, REVIEW_EFFORT = "gpt-6.1-sol", "gpt-6.2-sol", "high"
 # Large diffs also get DeepSeek V4.1 Flash 1017: Kimi K3's recall at ~1/14 the cost (2026-11-11 bakeoff, unpinned;
 # a Morph fp8 pin was slower and flakier for ~1.5 cents less). Fails open: Sol alone still stamps.
 COMPLEX_REVIEW_MODEL = "openrouter/deepseek/deepseek-v4.1-flash-1017"
@@ -30,6 +33,8 @@ COMPLEX_LOC, COMPLEX_FILES, COMPLEX_TIMEOUT, COMPLEX_RETRY_MIN = 800, 15, 900, 1
 DIFF_ARG_BYTES = 600_000  # second reviewer's diff, inlined in pi's argv
 PI_READ_TOOLS = "read,grep,find,ls,evaluate"  # no mcp/mcpScript: they reach MCP tools that write
 BILL_DEADLINE = 30  # seconds for OpenRouter cost lookups after a pi run; past it, pi's cost stands (labelled)
+T3_MESSAGES = 1000  # a review run that fills this window may be cut off, so it is refused
+T3 = os.environ.get("T3_BIN") or os.path.expanduser("~/.t3/bin/t3")
 RULES = """You are a delegated worker. Claude Code owns this task and reviews your work.
 - Work only inside {cwd}.
 - {mode}
@@ -255,6 +260,44 @@ def write_stamp(cwd, **info):
     return head
 
 
+def blocking_findings(text):
+    # fail closed: any [P0]/[P1] blocks, whatever the finding format (bullet, numbered, bold, JSON).
+    # Only an inline-code `[P1]` inside prose is exempt; a quoted tag that leads its line is a finding.
+    lead = r"^[^\w\n]*(?:\d+[.)][^\w\n]*)?\[P[01]\]"
+    bare = r"(?<!`)\[P[01]\]|\[P[01]\](?!`)"
+    return [l for l in text.splitlines() if re.search(lead, l) or re.search(bare, l)]
+
+
+def t3_review(thread_id, head):
+    """Model that reviewed HEAD in this T3 child thread. Exits unless the review is finished and clean."""
+    refuse = lambda why: sys.exit(f"[agent] not stamped: T3 thread {thread_id}: {why}")
+    out = None
+    try:
+        out = subprocess.run([T3, "thread", "show", thread_id, "--messages", str(T3_MESSAGES), "--json"],
+                             capture_output=True, text=True, timeout=60)
+        data = json.loads(out.stdout)
+        thread, messages = data["thread"], data["messages"]
+        status, relation, model = thread["status"], thread["relationshipToParent"], thread["model"]
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError) as e:
+        why = (out and (out.stderr.strip() or out.stdout.strip())[:300]) or f"{type(e).__name__}: {e}"
+        refuse(f"cannot read it: {why}")
+    if relation != "subagent":
+        refuse("not a delegate_task child")
+    if status != "completed":
+        refuse(f"status is {status}, not completed")
+    # the whole last run: a harness can split one answer into several messages, and a P1 may sit in the first
+    text = "\n".join(m["text"] for m in messages if m["role"] == "assistant" and m["runId"] == messages[-1]["runId"])
+    if not text.strip():
+        refuse("no review text")
+    if len(messages) >= T3_MESSAGES and messages[0]["runId"] == messages[-1]["runId"]:
+        refuse(f"the review has {T3_MESSAGES}+ messages, so it may be cut off")
+    if text.strip().splitlines()[-1].strip(" *_`.") != f"REVIEWED {head}":
+        refuse(f"the review does not end with REVIEWED {head}")
+    if n := len(blocking_findings(text)):
+        refuse(f"{n} open P0/P1 finding(s)")
+    return f"{thread['providerInstanceId']}/{model}"
+
+
 def diff_size(cwd, rng):
     """(files, insertions + deletions) for the diff under review. Naive: tests, migrations, comments all count."""
     stat = git(cwd, "diff", "--shortstat", *rng) or ""
@@ -325,11 +368,7 @@ def review(a, prompt):
         else:
             print(f"[agent] warning: second reviewer {COMPLEX_REVIEW_MODEL} failed (rc={k_meta.get('rc')}); "
                   f"stamping on {model} alone", file=sys.stderr)
-    # fail closed: any [P0]/[P1] blocks, whatever the finding format (bullet, numbered, bold, JSON).
-    # Only an inline-code `[P1]` inside prose is exempt; a quoted tag that leads its line is a finding.
-    lead = r"^[^\w\n]*(?:\d+[.)][^\w\n]*)?\[P[01]\]"
-    bare = r"(?<!`)\[P[01]\]|\[P[01]\](?!`)"
-    blocking = [l for l in text.splitlines() if re.search(lead, l) or re.search(bare, l)]
+    blocking = blocking_findings(text)
     if rc == 0 and head:
         if git(a.cwd, "rev-parse", "HEAD") != head:
             meta["errors"] = ["HEAD moved during review; not stamped"]
@@ -360,13 +399,23 @@ def main():
     ap.add_argument("--uncommitted", action="store_true")
     ap.add_argument("--by")
     ap.add_argument("--note")
+    ap.add_argument("--thread", action="append")
     a = ap.parse_args()
     a.cwd = str(Path(a.cwd).expanduser().resolve())
     prompt = sys.stdin.read() if a.prompt == "-" else (a.prompt or "")
 
     if a.agent == "stamp":
+        if a.by == "t3":
+            if not a.thread:
+                sys.exit("[agent] stamp --by t3 needs --thread <childThreadId>")
+            head = stamp_path(a.cwd)[0]
+            models = [t3_review(t, head) for t in a.thread]
+            if stamp_path(a.cwd)[0] != head:
+                sys.exit("[agent] not stamped: HEAD moved while reading the review")
+            print(f"[agent] stamped {write_stamp(a.cwd, reviewer='+'.join(models), threads=a.thread, note=a.note)}")
+            return 0
         if a.by not in ("claude", "craig") or not a.note:
-            sys.exit("[agent] stamp needs --by claude|craig --note '<what was reviewed or decided>'")
+            sys.exit("[agent] stamp needs --by claude|craig --note '<what was reviewed or decided>', or --by t3 --thread <id>")
         print(f"[agent] stamped {write_stamp(a.cwd, reviewer=a.by, note=a.note)}")
         return 0
     if a.agent == "review":

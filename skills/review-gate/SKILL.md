@@ -9,7 +9,7 @@ The push gate (`hooks/push-gate.py` and `hooks/pre-push` in agentic-awesomeness)
 ## Who reviews
 - The reviewer comes from a vendor that did not write the code. You never review or stamp your own code, fixes included (Craig, 2026-11-30).
 - Claude wrote it, or the branch is mixed: Codex `gpt-6.2-sol`, high effort. Codex or pi wrote it: the current Claude Opus, high effort.
-- Complex diff (800+ changed lines or 15+ files): also Pi `openrouter/deepseek/deepseek-v4.1-flash-1017`, high effort, in parallel. Same defect from both: handle it once. If this second reviewer fails twice, go on with the first and say so.
+- Complex diff (800+ changed lines or 15+ files): also Pi `openrouter/deepseek/deepseek-v4.1-flash-1214`, high effort, in parallel. Same defect from both: handle it once. If this second reviewer fails twice, go on with the first and say so.
 - Craig named models: use those.
 
 ## Steps
